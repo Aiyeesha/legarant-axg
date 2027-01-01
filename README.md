@@ -22,7 +22,7 @@ L'API standard ne couvre pas deux règles du cahier des charges : vérifier l'e-
 
 | Ressource | `POST` | `GET` | `PATCH` | `DELETE` |
 | --- | --- | --- | --- | --- |
-| `/v1/contacts` | crée, ou renvoie le contact qui a déjà cet e-mail | lit | modifie | passe `Active__c` à `false` |
+| `/v1/contacts` | crée, ou renvoie le contact qui a déjà cet External ID ou cet e-mail | lit | modifie | passe `Active__c` à `false` |
 | `/v1/accounts` | crée, ou renvoie le compte qui a déjà cet External ID | lit | modifie | supprime, si l'utilisateur en a le droit (403 pour l'utilisateur d'intégration) |
 | `/v1/contracts` | crée, ou renvoie le contrat qui a déjà cet External ID | lit | modifie | passe le statut à `Cancelled` |
 
@@ -77,7 +77,7 @@ Le déploiement ajoute le statut de contrat `Cancelled`. La Connected App (OAuth
 
 | Quoi | Résultat |
 | --- | --- |
-| Apex, en simulation sur une Developer Edition (1er janvier 2027) | 15 tests sur 15, 81 % des lignes couvertes |
+| Apex, en simulation sur une Developer Edition (1er janvier 2027) | 16 tests sur 16, 81 % des lignes couvertes |
 | API Heroku | clé exigée sur toutes les routes de données |
 
 ## Limites

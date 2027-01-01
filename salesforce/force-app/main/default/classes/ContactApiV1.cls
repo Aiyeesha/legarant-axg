@@ -44,6 +44,13 @@ global with sharing class ContactApiV1 {
             String last  = (String) b.get('LastName');
             if (String.isBlank(last) || !isValidEmail(email)) { respond(400,'{"error":"Email valide et LastName requis."}'); return; }
 
+            // ExternalId fourni et déjà connu : renvoyer le contact existant
+            String ext = (String) b.get('AXG_Contact_Id__c');
+            if (!String.isBlank(ext)) {
+                List<Contact> ex = [SELECT Id FROM Contact WHERE AXG_Contact_Id__c=:ext LIMIT 1];
+                if (!ex.isEmpty()) { respond(200, '{"ok":true,"existing":true,"contactId":"'+ex[0].Id+'"}'); return; }
+            }
+
             // existe déjà par email ?
             List<Contact> dup = [SELECT Id FROM Contact WHERE Email=:email LIMIT 1];
             if (!dup.isEmpty()) { respond(200, '{"ok":true,"existing":true,"contactId":"'+dup[0].Id+'"}'); return; }
@@ -66,6 +73,8 @@ global with sharing class ContactApiV1 {
                 AccountId   = accountId,
                 Active__c   = true
             );
+            // Sans ExternalId reçu, le trigger en génère un
+            if (!String.isBlank(ext)) c.AXG_Contact_Id__c = ext;
             SObjectAccessDecision sec = Security.stripInaccessible(AccessType.CREATABLE, new List<SObject>{ c });
             insert (List<Contact>) sec.getRecords();
             Contact created = ((List<Contact>) sec.getRecords())[0];
