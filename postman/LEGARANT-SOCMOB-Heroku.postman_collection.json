@@ -1,0 +1,742 @@
+{
+  "info": {
+    "_postman_id": "b6b6f8b0-2f2a-4f6e-9c9a-socmob-heroku-api",
+    "name": "LEGARANT SOCMOB – API Heroku (apiret)",
+    "description": "# LEGARANT SOCMOB – API Heroku\n\n## Objectif\n\nCette collection teste l'API REST maison exposée par l'app Heroku du dossier `heroku/` (fichier `server.js`), qui lit/écrit dans la base Postgres synchronisée par Heroku Connect (miroir des objets Salesforce Account/Contact/Contract/Order/Product2).\n\nElle est complémentaire à la collection **LEGARANT-AXG-API-standard**, qui appelle directement l'API REST Salesforce via OAuth2 (Connected App). Ici, on ne parle jamais directement à Salesforce : on parle à l'app Heroku, qui elle-même lit la base répliquée.\n\n## Identifiants (important)\n\n`AXG_Account_Id__c` / `AXG_Contact_Id__c` / `AXG_Contract_Id__c` sont des External ID (Text, unique) remplis par un trigger Apex. Cette API ne les écrit pas et utilise :\n\n- `id` : identifiant interne Heroku Connect, disponible **immédiatement** après une création (avant même la synchronisation vers Salesforce). Sert uniquement à interroger le statut de sync (`GET /.../:id/status`).\n- `sfid` : l'Id Salesforce réel, peuplé par Heroku Connect une fois la synchronisation terminée (`sync: 'pending'` → poller le statut jusqu'à ce que `sfid` soit non-null). C'est la clé à utiliser pour tous les PATCH/GET ultérieurs, et pour rattacher un Contact/Contract à un Account.\n\n## Variables d'environnement\n\n| Variable | Description |\n| --- | --- |\n| `base_url` | URL de base de l'app (ex: `https://<app>.herokuapp.com` ou `http://localhost:3000` en local) |\n| `api_key` | Clé API du serveur (`API_KEY`), à renseigner dans Postman uniquement |\n| `accountId` | Id interne Heroku Connect du dernier compte créé (pour poller son statut de sync) |\n| `accountSfid` | Id Salesforce réel du compte, une fois synchronisé |\n| `contactId` | Id interne Heroku Connect du dernier contact créé |\n| `contactSfid` | Id Salesforce réel du contact, une fois synchronisé |\n| `contractId` | Id interne Heroku Connect du dernier contrat créé |\n| `contractSfid` | Id Salesforce réel du contrat, une fois synchronisé |\n| `contactEmail` | Email utilisé pour créer/rechercher un contact |\n| `pricebookName` | Nom du Pricebook utilisé pour filtrer le catalogue |\n\n## Séquence de test recommandée\n\n1. `Health – GET /health`\n2. `Accounts > Créer un compte` → capture `accountId`\n3. `Accounts > Statut de synchronisation` (rejouer jusqu'à `synced: true`) → capture `accountSfid`\n4. `Accounts > Modifier un compte`\n5. `Contacts > Auto-inscription` (rattaché au compte via `accountSfid`) → capture `contactId`\n6. `Contacts > Statut de synchronisation` → capture `contactSfid`\n7. `Contacts > Modifier un contact`\n8. `Accounts > Contacts d'un compte`\n9. `Contracts > Créer un contrat` → capture `contractId`\n10. `Contracts > Statut de synchronisation` → capture `contractSfid`\n11. `Contracts > Modifier un contrat`\n12. `Contracts > Récupérer un contrat`\n13. `Catalogue > Rechercher des produits`\n14. `Commandes > Lister les commandes d'un compte`\n\n## Notes\n\n- Toutes les routes sauf `/health` exigent le header `X-Api-Key`, envoyé automatiquement par la collection à partir de la variable `api_key`. Sans clé valide : `401`. Si le serveur n'a pas de clé configurée : `503`.\n- Les créations de Contact restent idempotentes par email (`409 { error: 'email_exists' }`). Sur Account et Contract, il n'y a pas de contrôle de doublon à la création.\n- Les écritures alimentent la base Heroku Connect ; la remontée vers Salesforce se fait de façon asynchrone via Heroku Connect (`sync: 'pending'` dans la réponse), pas en synchrone dans l'appel — d'où les endpoints `/.../:id/status` à poller.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      {
+        "key": "key",
+        "value": "X-Api-Key",
+        "type": "string"
+      },
+      {
+        "key": "value",
+        "value": "{{api_key}}",
+        "type": "string"
+      },
+      {
+        "key": "in",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.environment.get('base_url')) {",
+          "  throw new Error('Variable manquante: base_url (ex: http://localhost:3000)');",
+          "}"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('Réponse JSON ou texte reçue', () => {",
+          "  pm.expect(pm.response.code).to.be.a('number');",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "accountId",
+      "value": ""
+    },
+    {
+      "key": "accountSfid",
+      "value": ""
+    },
+    {
+      "key": "contactId",
+      "value": ""
+    },
+    {
+      "key": "contactSfid",
+      "value": ""
+    },
+    {
+      "key": "contractId",
+      "value": ""
+    },
+    {
+      "key": "contractSfid",
+      "value": ""
+    },
+    {
+      "key": "contactEmail",
+      "value": "test.socmob@example.de"
+    },
+    {
+      "key": "pricebookName",
+      "value": "Standard Price Book"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "GET /health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK et corps = OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.text()).to.eql('OK');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Accounts",
+      "item": [
+        {
+          "name": "Créer un compte (POST /account)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 créé', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.environment.set('accountId', body.account.id);",
+                  "  if (body.account.sfid) pm.environment.set('accountSfid', body.account.sfid);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"AXG SOCMOB Test GmbH\",\n  \"phone\": \"+49 30 555000\",\n  \"billingCity\": \"Berlin\",\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/account",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "account"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Statut de synchronisation (GET /account/:id/status)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "if (body.sfid) pm.environment.set('accountSfid', body.sfid);",
+                  "console.log(body.synced ? 'Compte synchronisé, sfid=' + body.sfid : 'Toujours en attente (rejouer la requête) — last_op=' + body.last_op);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/account/{{accountId}}/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "account",
+                "{{accountId}}",
+                "status"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Modifier un compte (PATCH /account/:accountSfid)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK ou 404 si compte inconnu/pas encore synchronisé', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"Phone\": \"+49 30 555111\", \"BillingCity\": \"Hamburg\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/account/{{accountSfid}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "account",
+                "{{accountSfid}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Contacts d'un compte (GET /account/:accountSfid/contacts)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK et tableau', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/account/{{accountSfid}}/contacts?active=true",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "account",
+                "{{accountSfid}}",
+                "contacts"
+              ],
+              "query": [
+                {
+                  "key": "active",
+                  "value": "true"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Contacts",
+      "item": [
+        {
+          "name": "Auto-inscription (POST /register)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 créé ou 409 email déjà utilisé', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([201, 409]);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.environment.set('contactId', body.contact.id);",
+                  "  if (body.contact.sfid) pm.environment.set('contactSfid', body.contact.sfid);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"SOCMOB\",\n  \"lastName\": \"Test\",\n  \"email\": \"{{contactEmail}}\",\n  \"mobile\": \"+49 170 0000000\",\n  \"accountSfid\": \"{{accountSfid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/register",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "register"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Statut de synchronisation (GET /contact/:id/status)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "if (body.sfid) pm.environment.set('contactSfid', body.sfid);",
+                  "console.log(body.synced ? 'Contact synchronisé, sfid=' + body.sfid : 'Toujours en attente (rejouer la requête) — last_op=' + body.last_op);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/contact/{{contactId}}/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "contact",
+                "{{contactId}}",
+                "status"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Modifier un contact (PATCH /contact/:contactSfid)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK ou 404 si contact inconnu/pas encore synchronisé', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"Phone\": \"+49 170 1112223\", \"Active__c\": true }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/contact/{{contactSfid}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "contact",
+                "{{contactSfid}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Recherche par email (GET /contact/:email)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK ou 404 si introuvable', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/contact/{{contactEmail}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "contact",
+                "{{contactEmail}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Désactiver un contact (DELETE)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/contact/{{contactSfid}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "contact",
+                "{{contactSfid}}"
+              ]
+            },
+            "description": "Passe Active__c à false. Aucune suppression physique. Réponse : 204."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Contracts",
+      "item": [
+        {
+          "name": "Créer un contrat (POST /contract)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 créé ou 404 compte inconnu/pas encore synchronisé', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([201, 404]);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.environment.set('contractId', body.contract.id);",
+                  "  if (body.contract.sfid) pm.environment.set('contractSfid', body.contract.sfid);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountSfid\": \"{{accountSfid}}\",\n  \"startDate\": \"2026-01-01\",\n  \"status\": \"Draft\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/contract",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "contract"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Statut de synchronisation (GET /contract/:id/status)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "if (body.sfid) pm.environment.set('contractSfid', body.sfid);",
+                  "console.log(body.synced ? 'Contrat synchronisé, sfid=' + body.sfid : 'Toujours en attente (rejouer la requête) — last_op=' + body.last_op);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/contract/{{contractId}}/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "contract",
+                "{{contractId}}",
+                "status"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Modifier un contrat (PATCH /contract/:contractSfid)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK ou 404 si contrat inconnu/pas encore synchronisé', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"Status\": \"Activated\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/contract/{{contractSfid}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "contract",
+                "{{contractSfid}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Récupérer un contrat (GET /contract/:contractSfid)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK ou 404 si introuvable', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/contract/{{contractSfid}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "contract",
+                "{{contractSfid}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Catalogue",
+      "item": [
+        {
+          "name": "Rechercher des produits (GET /products)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK et items = tableau', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/products?pricebookName={{pricebookName}}&limit=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "pricebookName",
+                  "value": "{{pricebookName}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Commandes",
+      "item": [
+        {
+          "name": "Lister les commandes d'un compte (GET /orders/:accountSfid)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK ou 404 si compte inconnu', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/orders/{{accountSfid}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "orders",
+                "{{accountSfid}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

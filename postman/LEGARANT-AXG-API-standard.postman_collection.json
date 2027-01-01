@@ -1,0 +1,784 @@
+{
+	"info": {
+		"_postman_id": "5e4e0236-2994-48f9-a85f-5990125f1595",
+		"name": "LEGARANT Connected app",
+		"description": "# LEGARANT AXG Integration – Documentation Postman\n\n## 🎯 Objectif\n\nCette collection Postman démontre l’intégration **AXG → Salesforce via REST** (one-way), avec :\n\n- Authentification OAuth 2.0 (**Client Credentials** recommandé serveur-à-serveur, **Username-Password** possible en PoC).\n    \n- Gestion **Account, Contact, Contract** en **upsert** via **External Ids** (`AXG_Account_Id__c`, `AXG_Contact_Id__c`, `AXG_Contract_Id__c`).\n    \n- Opérations **GET / POST / PATCH** + **Composite (batch)**.\n    \n- **Soft delete** des contacts (`Active__c = false`, jamais de DELETE).\n    \n- Requêtes **SOQL** pour lecture (ex. deltas **LastModifiedDate**).\n    \n\n---\n\n## 📂 Structure de la collection\n\n**Auth**\n\n- **Auth – Password** : flux OAuth Username-Password (PoC).\n    \n- **Auth – Client Credentials** : flux serveur-à-serveur (recommandé en production)\n    \n\n**Accounts**\n\n- `GET Account by External Id`\n    \n- `POST Account`\n    \n- `PATCH Upsert Account` (External Id)\n    \n\n**Contacts**\n\n- `POST Contact` (lié à Account via `AccountId`)\n    \n- `PATCH Upsert Contact` (External Id)\n    \n- `PATCH Soft Delete Contact` (`Active__c = false`)\n    \n\n**Contracts**\n\n- `POST Contract` (lié à Account & Contact)\n    \n- `PATCH Upsert Contract` (External Id)\n    \n\n**Queries**\n\n- `GET Accounts modified since` (deltas `LastModifiedDate >= {{sinceIso}}`)\n    \n- `GET Active Contacts by Account` (filtre `Active__c = true`)\n    \n\n**Composite**\n\n- `POST Composite – Upsert batch` (jusqu’à 200 enregistrements mixtes)\n    \n\n---\n\n## ⚙️ Variables d’environnement\n\nUtiliser un environnement (ex. `LEGARANT_AXG_Sandbox.postman_environment.json`) avec :\n\n| Variable | Description | Exemple |\n| --- | --- | --- |\n| `login_url` | Domaine d’auth OAuth | `https://test.salesforce.com` (sandbox) / `https://login.salesforce.com` (prod) / `https://.my.salesforce.com` |\n| `api_version` | Version API | `v64.0` |\n| `client_id` | Consumer Key (Connected App) | `…` |\n| `client_secret` | Consumer Secret (Connected App) | `…` |\n| `username` | (PoC) Username SF | `…` |\n| `password` | (PoC) Password | `…` |\n| `security_token` | (PoC) Token si IP non approuvée | `…` |\n| `access_token` | Renseigné automatiquement par script | _(vide au départ)_ |\n| `instance_url` | Renseigné automatiquement par script | _(vide au départ)_ |\n| `axgAccountId` | External Id Account | `AXG-ACCT-10001` |\n| `axgContactId` | External Id Contact | `AXG-C-90001` |\n| `axgContractId` | External Id Contract | `AXG-CTR-70001` |\n| `sinceIso` | ISO datetime pour deltas | `2025-09-01T00:00:00Z` |\n\n### Exemple d’environnement (JSON minimal)\n\n``` json\n{\n  \"name\": \"LEGARANT_AXG_Sandbox\",\n  \"values\": [\n    {\"key\":\"login_url\",\"value\":\"https://test.salesforce.com\"},\n    {\"key\":\"api_version\",\"value\":\"v64.0\"},\n    {\"key\":\"client_id\",\"value\":\"\"},\n    {\"key\":\"client_secret\",\"value\":\"\"},\n    {\"key\":\"username\",\"value\":\"\"},\n    {\"key\":\"password\",\"value\":\"\"},\n    {\"key\":\"security_token\",\"value\":\"\"},\n    {\"key\":\"access_token\",\"value\":\"\"},\n    {\"key\":\"instance_url\",\"value\":\"\"},\n    {\"key\":\"axgAccountId\",\"value\":\"AXG-ACCT-10001\"},\n    {\"key\":\"axgContactId\",\"value\":\"AXG-C-90001\"},\n    {\"key\":\"axgContractId\",\"value\":\"AXG-CTR-70001\"},\n    {\"key\":\"sinceIso\",\"value\":\"2025-09-01T00:00:00Z\"}\n  ]\n}\n\n ```\n\n---\n\n## 🔐 Auth – Requêtes\n\n### A) Client Credentials (recommandé côté Heroku)\n\n**POST** `{{login_url}}/services/oauth2/token`  \n**Body (x-www-form-urlencoded)** :\n\n```\ngrant_type=client_credentials\nclient_id={{client_id}}\nclient_secret={{client_secret}}\n\n ```\n\n**Tests (Postman > Tests)** :\n\n``` javascript\npm.test(\"Auth OK\", () => pm.response.to.have.status(200));\nconst r = pm.response.json();\npm.environment.set(\"access_token\", r.access_token);\npm.environment.set(\"instance_url\", r.instance_url); // utile pour les appels API\n\n ```\n\n### B) Username-Password (PoC)\n\n**POST** `{{login_url}}/services/oauth2/token`  \n**Body (x-www-form-urlencoded)** :\n\n```\ngrant_type=password\nclient_id={{client_id}}\nclient_secret={{client_secret}}\nusername={{username}}\npassword={{password}}{{security_token}}\n\n ```\n\n**Tests** : même script que ci-dessus.\n\nAprès auth, **utiliser** **`{{instance_url}}`** pour toutes les routes `/services/data/{{api_version}}/...`.\n\n---\n\n## 🔁 Modèles de requêtes (extraits)\n\n### Account – Upsert par External Id\n\n**PATCH** `{{instance_url}}/services/data/{{api_version}}/sobjects/Account/AXG_Account_Id__c/{{axgAccountId}}`  \n**Body (raw JSON)** :\n\n``` json\n{\n  \"Name\": \"AXG GmbH\",\n  \"Website\": \"https://www.axg.example\",\n  \"Phone\": \"+49 40 123456\",\n  \"Industry\": \"Insurance\"\n}\n\n ```\n\n### Contact – Upsert par External Id\n\n**PATCH** `{{instance_url}}/services/data/{{api_version}}/sobjects/Contact/AXG_Contact_Id__c/{{axgContactId}}`  \n**Body** :\n\n``` json\n{\n  \"FirstName\": \"Anna\",\n  \"LastName\": \"Müller\",\n  \"Email\": \"anna.mueller@example.de\",\n  \"Phone\": \"+49 170 5555\",\n  \"AccountId\": \"001XXXXXXXXXXXX\", \n  \"Active__c\": true\n}\n\n ```\n\n### Contact – Soft delete (désactivation)\n\n**PATCH** `{{instance_url}}/services/data/{{api_version}}/sobjects/Contact/AXG_Contact_Id__c/{{axgContactId}}`  \n**Body** :\n\n``` json\n{ \"Active__c\": false }\n\n ```\n\n### Contract – Upsert par External Id\n\n**PATCH** `{{instance_url}}/services/data/{{api_version}}/sobjects/Contract/AXG_Contract_Id__c/{{axgContractId}}`  \n**Body** :\n\n``` json\n{\n  \"AccountId\": \"001XXXXXXXXXXXX\",\n  \"CustomerSignedId\": \"003YYYYYYYYYYYY\",\n  \"StartDate\": \"2025-10-01\",\n  \"ContractTerm\":\"22\",\n  \"Status\": \"Draft\",\n  \"Description\": \"Migration AXG → LEGARANT\"\n}\n\n ```\n\n### Queries – Deltas Accounts\n\n**GET**  \n`{{instance_url}}/services/data/{{api_version}}/query?q=SELECT+Id,Name,LastModifiedDate+FROM+Account+WHERE+LastModifiedDate>= {{sinceIso}}`\n\n---\n\n## 🧪 Scripts Postman (tests génériques)\n\n``` javascript\npm.test(\"HTTP 2xx/201/204\", () => {\n  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);\n});\n// Traces limites API Salesforce\nconst sforceLimit = pm.response.headers.get(\"Sforce-Limit-Info\");\nif (sforceLimit) console.log(\"API Limits:\", sforceLimit);\n// Si la réponse contient un access token (Auth), mémoriser\nif (pm.response.headers.get(\"Content-Type\")?.includes(\"json\")) {\n  try {\n    const r = pm.response.json();\n    if (r.access_token) pm.environment.set(\"access_token\", r.access_token);\n    if (r.instance_url) pm.environment.set(\"instance_url\", r.instance_url);\n  } catch(e) {}\n}\n\n ```\n\n---\n\n## 🧯 Dépannage (FAQ)\n\n- **401/403** : token expiré → relancer Auth ; vérifier **scope** et **Permission Set**.\n    \n- **404 upsert** : vérifier le **nom exact** du champ External Id dans l’URL (ex. `.../Account/AXG_Account_Id__c/{{axgAccountId}}`).\n    \n- **400 validation** : consulter les **Validation Rules** / **Triggers** côté Salesforce qui peuvent refuser la MAJ.\n    \n- **429/limites** : voir l’en-tête `Sforce-Limit-Info`, temporiser ou basculer en **Composite** pour réduire les appels.\n    \n- **CORS** : n’appelle pas l’API SF direct depuis le mobile ; passe par le **backend Heroku**.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+		"_exporter_id": "38309383"
+	},
+	"item": [
+		{
+			"name": "Auth - Get Access Token (password)",
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"exec": [
+							"const must = [\"api_version\",\"access_token\"];\r",
+							"const miss = must.filter(k => !pm.environment.get(k));\r",
+							"if (miss.length && pm.request.url.toString().includes('/oauth2/token') === false) {\r",
+							"  pm.execution.setNextRequest(null);\r",
+							"  throw new Error(\"Variables manquantes: \" + miss.join(\", \"));\r",
+							"}\r",
+							"// Authorization auto si absent\r",
+							"if (!pm.request.headers.has(\"Authorization\") && pm.environment.get(\"access_token\")) {\r",
+							"  pm.request.headers.add({ key: \"Authorization\", value: `${pm.environment.get(\"token_type\")||\"Bearer\"} ${pm.environment.get(\"access_token\")}` });\r",
+							"}\r",
+							""
+						],
+						"type": "text/javascript",
+						"packages": {},
+						"requests": {}
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"let data = pm.response.json();\r",
+							"pm.environment.set(\"access_token\", data.access_token);\r",
+							"pm.environment.set(\"instance_url\", data.instance_url);\r",
+							"pm.environment.set(\"token_type\", \"Bearer\");"
+						],
+						"type": "text/javascript",
+						"packages": {},
+						"requests": {}
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "urlencoded",
+					"urlencoded": [
+						{
+							"key": "grant_type",
+							"value": "password",
+							"type": "text"
+						},
+						{
+							"key": "client_id",
+							"value": "{{client_id}}",
+							"type": "text"
+						},
+						{
+							"key": "client_secret",
+							"value": "{{client_secret}}",
+							"type": "text"
+						},
+						{
+							"key": "username",
+							"value": "{{username}}",
+							"type": "text"
+						},
+						{
+							"key": "password",
+							"value": "{{password}}{{security_token}}",
+							"type": "text"
+						}
+					]
+				},
+				"url": {
+					"raw": "{{login_url}}/services/oauth2/token",
+					"host": [
+						"{{login_url}}"
+					],
+					"path": [
+						"services",
+						"oauth2",
+						"token"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Auth - Get Access Token (client_credentials)",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"let data = pm.response.json();\r",
+							"pm.environment.set(\"access_token\", data.access_token);\r",
+							"pm.environment.set(\"instance_url\", data.instance_url);\r",
+							"pm.environment.set(\"token_type\", \"Bearer\");"
+						],
+						"type": "text/javascript",
+						"packages": {},
+						"requests": {}
+					}
+				},
+				{
+					"listen": "prerequest",
+					"script": {
+						"exec": [
+							"const must = [\"api_version\",\"access_token\"];\r",
+							"const miss = must.filter(k => !pm.environment.get(k));\r",
+							"if (miss.length && pm.request.url.toString().includes('/oauth2/token') === false) {\r",
+							"  pm.execution.setNextRequest(null);\r",
+							"  throw new Error(\"Variables manquantes: \" + miss.join(\", \"));\r",
+							"}\r",
+							"// Authorization auto si absent\r",
+							"if (!pm.request.headers.has(\"Authorization\") && pm.environment.get(\"access_token\")) {\r",
+							"  pm.request.headers.add({ key: \"Authorization\", value: `${pm.environment.get(\"token_type\")||\"Bearer\"} ${pm.environment.get(\"access_token\")}` });\r",
+							"}\r",
+							""
+						],
+						"type": "text/javascript",
+						"packages": {},
+						"requests": {}
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "urlencoded",
+					"urlencoded": [
+						{
+							"key": "grant_type",
+							"value": "client_credentials",
+							"type": "text"
+						},
+						{
+							"key": "client_id",
+							"value": "{{client_id}}",
+							"type": "text"
+						},
+						{
+							"key": "client_secret",
+							"value": "{{client_secret}}",
+							"type": "text"
+						}
+					]
+				},
+				"url": {
+					"raw": "{{instance_url}}/services/oauth2/token",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"oauth2",
+						"token"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Upsert Account (PATCH)",
+			"request": {
+				"method": "PATCH",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{access_token}}"
+					},
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"body": {
+					"mode": "raw",
+					"raw": "\n{\n  \"Name\": \"AXG Muster GmbH\",\n  \"AccountNumber\": \"DE-99812\",\n  \"Active__c\": \"Yes\",\n  \"BillingStreet\": \"Invalidenstraße 116\",\n  \"BillingCity\": \"Berlin\",\n  \"BillingPostalCode\": \"10115\",\n  \"BillingCountry\": \"DE\",\n  \"Phone\": \"+49 30 123456\",\n  \"Website\": \"https://axg-Muster-insurance.de\"\n  \n}\n"
+				},
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/sobjects/Account/AXG_Account_Id__c/{{axgAccountId}}",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"sobjects",
+						"Account",
+						"AXG_Account_Id__c",
+						"{{axgAccountId}}"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "GET Account by External Id",
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{access_token}}"
+					}
+				],
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/sobjects/Account/AXG_Account_Id__c/{{axgAccountId}}",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"sobjects",
+						"Account",
+						"AXG_Account_Id__c",
+						"{{axgAccountId}}"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "PATCH Upsert Account",
+			"request": {
+				"method": "PATCH",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{access_token}}"
+					},
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"body": {
+					"mode": "raw",
+					"raw": "{ \"Phone\":\"+49 341 9999999\" }"
+				},
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/sobjects/Account/AXG_Account_Id__c/{{axgAccountId}}",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"sobjects",
+						"Account",
+						"AXG_Account_Id__c",
+						"{{axgAccountId}}"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "POST Contact",
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{access_token}}"
+					},
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"AXG_Contact_Id__c\":\"AXG-C-90016\",\n  \"FirstName\": \"Erika\",\n      \"LastName\": \"Mustermann\",\n      \"Email\": \"erika.mustermann@example.de\",\n      \"Active__c\": true,\n      \"Languages__c\": \"de\",\n  \"Account\": { \"AXG_Account_Id__c\": \"AXG-ACCT-10001\" }\n}"
+				},
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/sobjects/Contact",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"sobjects",
+						"Contact"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "PATCH Soft Delete Contact",
+			"request": {
+				"method": "PATCH",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{access_token}}"
+					},
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"body": {
+					"mode": "raw",
+					"raw": "{ \"Active__c\":false }"
+				},
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/sobjects/Contact/AXG_Contact_Id__c/{{axgContactId}}",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"sobjects",
+						"Contact",
+						"AXG_Contact_Id__c",
+						"{{axgContactId}}"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "PATCH Upsert Contact",
+			"request": {
+				"method": "PATCH",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{access_token}}"
+					},
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"body": {
+					"mode": "raw",
+					"raw": "{ \"Phone\":\"+49 160 1112223\", \"Active__c\":true }"
+				},
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/sobjects/Contact/AXG_Contact_Id__c/{{axgContactId}}",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"sobjects",
+						"Contact",
+						"AXG_Contact_Id__c",
+						"{{axgContactId}}"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "POST Contract",
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{access_token}}"
+					},
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"AXG_Contract_Id__c\":\"{{axgContractId}}\",\n  \"Account\": { \"AXG_Account_Id__c\":\"{{axgAccountId}}\" },\n  \"StartDate\":\"2025-09-01\",\n  \"ContractTerm\":\"22\",\n  \"Status\":\"Draft\"\n}\n"
+				},
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/sobjects/Contract",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"sobjects",
+						"Contract"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "PATCH Upsert Contract",
+			"request": {
+				"method": "PATCH",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{access_token}}"
+					},
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"body": {
+					"mode": "raw",
+					"raw": "{ \"Status\":\"Activated\", \"ActivatedDate\":\"2025-09-01T10:00:00Z\" }"
+				},
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/sobjects/Contract/AXG_Contract_Id__c/{{axgContractId}}",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"sobjects",
+						"Contract",
+						"AXG_Contract_Id__c",
+						"{{axgContractId}}"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "SOQL - Contrôle Dédoublonnage Email",
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "{{token_type}} {{access_token}}"
+					}
+				],
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/query?q=SELECT Id,Email FROM Contact WHERE Email='anna.schmidt@example.de'",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"query"
+					],
+					"query": [
+						{
+							"key": "q",
+							"value": "SELECT Id,Email FROM Contact WHERE Email='anna.schmidt@example.de'"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "GET Active Contacts by Account",
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{access_token}}"
+					}
+				],
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/query?q=SELECT+Id,FirstName,LastName,Email,Active__c,AXG_Contact_Id__c+FROM+Contact+WHERE+Account.AXG_Account_Id__c='{{axgAccountId}}'+AND+Active__c=true",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"query"
+					],
+					"query": [
+						{
+							"key": "q",
+							"value": "SELECT+Id,FirstName,LastName,Email,Active__c,AXG_Contact_Id__c+FROM+Contact+WHERE+Account.AXG_Account_Id__c='{{axgAccountId}}'+AND+Active__c=true"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "SOQL - Get Contact by Email",
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{access_token}}"
+					}
+				],
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/query?q=SELECT+Id,Email+FROM+Contact+WHERE+Email='{{email}}'",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"query"
+					],
+					"query": [
+						{
+							"key": "q",
+							"value": "SELECT+Id,Email+FROM+Contact+WHERE+Email='{{email}}'"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "GET Accounts modified since",
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{access_token}}"
+					}
+				],
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/query?q=SELECT+Id,Name,AXG_Account_Id__c,LastModifiedDate+FROM+Account+WHERE+LastModifiedDate%3E={{sinceIso}}+ORDER+BY+LastModifiedDate+DESC+LIMIT+2000",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"query"
+					],
+					"query": [
+						{
+							"key": "q",
+							"value": "SELECT+Id,Name,AXG_Account_Id__c,LastModifiedDate+FROM+Account+WHERE+LastModifiedDate%3E={{sinceIso}}+ORDER+BY+LastModifiedDate+DESC+LIMIT+2000"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Account — batch upsert par AXG_Account_Id__c",
+			"request": {
+				"method": "PATCH",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\r\n  \"allOrNone\": false,\r\n  \"records\": [\r\n    {\r\n      \"attributes\": { \"type\": \"Account\" },\r\n      \"AXG_Account_Id__c\": \"AXG-ACCT-10001\",\r\n      \"Name\": \"LEGARANT Deutschland GmbH\",\r\n      \"Phone\": \"+49 40 123456\",\r\n      \"Website\": \"https://legarant.de\",\r\n      \"BillingStreet\": \"Gänsemarkt 1\",\r\n      \"BillingCity\": \"Hamburg\",\r\n      \"BillingPostalCode\": \"20095\",\r\n      \"BillingCountry\": \"DE\"\r\n    },\r\n    {\"attributes\": { \"type\": \"Account\" },\r\n     \"AXG_Account_Id__c\": \"AXG-ACCT-10003\",\r\n     \"Name\":\"AXG Leipzig GmbH\",\r\n     \"BillingCity\":\"Leipzig\",\r\n      \"Website\": \"https://legarant.de\",\r\n      \"BillingStreet\": \"Gänsemarkt 1\",\r\n      \"BillingCity\": \"Hamburg\",\r\n      \"BillingPostalCode\": \"20095\",\r\n      \"BillingCountry\": \"DE\"\r\n},\r\n    {\r\n      \"attributes\": { \"type\": \"Account\" },\r\n      \"AXG_Account_Id__c\": \"AXG-ACCT-10002\",\r\n      \"Name\": \"AXG Lebensversicherung AG\",\r\n      \"Phone\": \"+49 89 987654\",\r\n      \"BillingCity\": \"München\",\r\n      \"BillingCountry\": \"DE\"\r\n    }\r\n  ]\r\n}\r\n",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/composite/sobjects/Account/AXG_Account_Id__c",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"composite",
+						"sobjects",
+						"Account",
+						"AXG_Account_Id__c"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Contact — batch upsert par AXG_Contact_Id__c",
+			"request": {
+				"method": "PATCH",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\r\n  \"allOrNone\": false,\r\n  \"records\": [\r\n    { \"attributes\": {\"type\":\"Contact\"}, \r\n      \"AXG_Contact_Id__c\":\"AXG-000001\", \r\n      \"FirstName\":\"Anna\", \r\n      \"LastName\":\"Schmidt\", \r\n      \"Account\": { \"AXG_Account_Id__c\": \"AXG-ACCT-10001\"},\r\n      \"Email\":\"anna.schmidt@example.de\", \r\n      \"Active__c\": true },\r\n\r\n    { \"attributes\": {\"type\":\"Contact\"}, \r\n    \"AXG_Contact_Id__c\":\"AXG-000002\", \r\n    \"FirstName\":\"Markus\", \r\n    \"LastName\":\"Weber\", \r\n    \"Email\":\"markus.weber@example.de\", \r\n    \"Active__c\": true }\r\n  ]\r\n}\r\n",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/composite/sobjects/Contact/AXG_Contact_Id__c",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"composite",
+						"sobjects",
+						"Contact",
+						"AXG_Contact_Id__c"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Contract — batch upsert par AXG_Contract_Id__c",
+			"request": {
+				"method": "PATCH",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\r\n  \"allOrNone\": false,\r\n  \"records\": [\r\n    {\r\n      \"attributes\": { \"type\": \"Contract\" },\r\n      \"AXG_Contract_Id__c\": \"AXG-CTR-70001\",\r\n      \"Account\": { \"AXG_Account_Id__c\": \"AXG-ACCT-10001\" },\r\n      \"StartDate\": \"2025-01-01\",\r\n      \"Status\": \"Activated\",\r\n      \"ContractTerm\": 24,\r\n      \"CustomerSignedTitle\": \"Herr\"\r\n    },\r\n    {\r\n      \"attributes\": { \"type\": \"Contract\" },\r\n      \"AXG_Contract_Id__c\": \"AXG-CTR-70002\",\r\n      \"Account\": { \"AXG_Account_Id__c\": \"AXG-ACCT-10002\" },\r\n      \"StartDate\": \"2025-04-01\",\r\n      \"Status\": \"Activated\",\r\n      \"ContractTerm\": 36\r\n    },\r\n{\r\n  \"AXG_Contract_Id__c\": \"AXG-CTR-70003\",\r\n  \"Account\": { \"AXG_Account_Id__c\": \"AXG-ACCT-10001\" },\r\n  \"StartDate\": \"2025-01-01\",\r\n  \"ContractTerm\": 24,\r\n  \"Status\": \"Draft\",\r\n  \"CustomerSignedTitle\": \"Herr\"\r\n}\r\n  ]\r\n}\r\n",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{instance_url}}/services/data/{{api_version}}/composite/sobjects/Contract/AXG_Contract_Id__c",
+					"host": [
+						"{{instance_url}}"
+					],
+					"path": [
+						"services",
+						"data",
+						"{{api_version}}",
+						"composite",
+						"sobjects",
+						"Contract",
+						"AXG_Contract_Id__c"
+					]
+				}
+			},
+			"response": []
+		}
+	],
+	"event": [
+		{
+			"listen": "prerequest",
+			"script": {
+				"type": "text/javascript",
+				"packages": {},
+				"requests": {},
+				"exec": [
+					"const url = pm.request.url.toString();\r",
+					"const isAuth = url.includes('/services/oauth2/token');\r",
+					"\r",
+					"// On exige le minimum pour l'auth, plus strict pour le reste\r",
+					"const requiredBase = [\"api_version\",\"client_id\"];\r",
+					"if (!isAuth) {\r",
+					"  const missing = requiredBase.concat([\"access_token\",\"instance_url\"])\r",
+					"                              .filter(k => !pm.environment.get(k));\r",
+					"  if (missing.length) {\r",
+					"    pm.execution.setNextRequest(null);\r",
+					"    throw new Error(\"Variables manquantes: \" + missing.join(\", \"));\r",
+					"  }\r",
+					"  if (!pm.request.headers.has(\"Authorization\")) {\r",
+					"    pm.request.headers.add({\r",
+					"      key: \"Authorization\",\r",
+					"      value: `${pm.environment.get(\"token_type\")||\"Bearer\"} ${pm.environment.get(\"access_token\")}`\r",
+					"    });\r",
+					"  }\r",
+					"}\r",
+					""
+				]
+			}
+		},
+		{
+			"listen": "test",
+			"script": {
+				"type": "text/javascript",
+				"packages": {},
+				"requests": {},
+				"exec": [
+					"pm.test('HTTP OK', () => pm.expect(pm.response.code).to.be.oneOf([200,201,204]));\r",
+					"const lim = pm.response.headers.get('Sforce-Limit-Info');\r",
+					"if (lim) console.log('API Limits:', lim);"
+				]
+			}
+		}
+	],
+	"variable": [
+		{
+			"key": "instance_url",
+			"value": ""
+		},
+		{
+			"key": "api_version",
+			"value": ""
+		},
+		{
+			"key": "client_id",
+			"value": ""
+		},
+		{
+			"key": "client_secret",
+			"value": ""
+		},
+		{
+			"key": "username",
+			"value": ""
+		},
+		{
+			"key": "password",
+			"value": ""
+		},
+		{
+			"key": "security_token",
+			"value": ""
+		},
+		{
+			"key": "token_type",
+			"value": ""
+		},
+		{
+			"key": "grant_type",
+			"value": ""
+		},
+		{
+			"key": "scope",
+			"value": ""
+		},
+		{
+			"key": "login_url",
+			"value": ""
+		},
+		{
+			"key": "axgAccountId",
+			"value": ""
+		},
+		{
+			"key": "axgContactId",
+			"value": ""
+		},
+		{
+			"key": "axgContractId",
+			"value": ""
+		},
+		{
+			"key": "sinceIso",
+			"value": ""
+		},
+		{
+			"key": "email",
+			"value": ""
+		},
+		{
+			"key": "access_token",
+			"value": ""
+		}
+	]
+}

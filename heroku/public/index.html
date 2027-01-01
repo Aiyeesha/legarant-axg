@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>LEGARANT – SOCMOB Console</title>
+  <link rel="icon" href="./favicon.ico" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <img src="./assets/logo.png" alt="LEGARANT" class="logo" />
+        <div>
+          <strong>LEGARANT</strong>
+          <span>SOCMOB Console</span>
+        </div>
+      </div>
+
+      <nav class="nav" id="nav">
+        <button class="navlink active" data-view="health">
+          <span class="ico">●</span> Santé API
+        </button>
+        <button class="navlink" data-view="accounts">
+          <span class="ico">🏢</span> Comptes
+        </button>
+        <button class="navlink" data-view="contacts">
+          <span class="ico">👤</span> Contacts
+        </button>
+        <button class="navlink" data-view="contracts">
+          <span class="ico">📄</span> Contrats
+        </button>
+        <button class="navlink" data-view="catalog">
+          <span class="ico">📦</span> Catalogue
+        </button>
+        <button class="navlink" data-view="orders">
+          <span class="ico">🧾</span> Commandes
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <small>© LEGARANT – SOCMOB (Heroku)</small>
+      </div>
+    </aside>
+
+    <div class="overlay" id="overlay"></div>
+
+    <div class="main">
+      <header class="topbar">
+        <button class="menu-toggle" id="menuToggle" aria-label="Ouvrir le menu">☰</button>
+        <h1 id="viewTitle">Santé API</h1>
+        <span class="badge" id="apiBadge">API —</span>
+        <button class="icon-btn" id="themeToggle" type="button" aria-pressed="false" aria-label="Basculer le thème sombre">🌙</button>
+        <div class="settings-wrap">
+          <button class="icon-btn" id="settingsToggle" type="button" aria-label="Paramètres">⚙️</button>
+          <div class="settings-panel" id="settingsPanel">
+            <form id="formApiKey">
+              <label>Clé API (X-Api-Key)
+                <input id="apiKeyInput" type="password" placeholder="Requise pour toutes les données" autocomplete="off" />
+              </label>
+              <p id="apiKeyStatus" class="hint">Aucune clé API définie</p>
+              <div class="settings-actions">
+                <button type="submit">Enregistrer</button>
+                <button type="button" id="btnClearApiKey" class="btn-ghost">Effacer</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </header>
+
+      <main class="content">
+
+        <!-- ================= SANTÉ ================= -->
+        <section class="view" id="view-health">
+          <div class="card">
+            <h2>Healthcheck</h2>
+            <p class="hint">Vérifie que le service Heroku répond.</p>
+            <button id="btnHealth">Tester l’API</button>
+            <pre id="outHealth" class="out"></pre>
+          </div>
+        </section>
+
+        <!-- ================= COMPTES ================= -->
+        <section class="view" id="view-accounts" hidden>
+
+          <div class="card">
+            <h2>Créer un compte</h2>
+            <p class="hint">POST /account — l'Id Salesforce (sfid) n'existe pas encore à la création : il faut poller le statut de sync ci-dessous une fois le compte créé.</p>
+            <form id="formAccount">
+              <div class="grid">
+                <label>Account Name <input name="name" required /></label>
+                <label>Téléphone <input name="phone" /></label>
+                <label>Billing City <input name="billingCity" /></label>
+                <label class="checkline">
+                  <input type="checkbox" name="active" checked /> Actif
+                </label>
+              </div>
+              <button type="submit">Créer le compte</button>
+            </form>
+            <pre id="outAccount" class="out"></pre>
+          </div>
+
+          <div class="card">
+            <h2>Statut de synchronisation d’un compte</h2>
+            <p class="hint">GET /account/:id/status — id interne Heroku Connect (rempli automatiquement après une création). Rejouer jusqu’à obtenir un sfid.</p>
+            <div class="row">
+              <input id="accStatusId" placeholder="id (ex: 42)" />
+              <button id="btnAccStatus">Vérifier</button>
+            </div>
+            <pre id="outAccStatus" class="out"></pre>
+          </div>
+
+          <div class="card">
+            <h2>Modifier un compte</h2>
+            <p class="hint">PATCH /account/:sfid</p>
+            <form id="formPatchAccount">
+              <div class="grid">
+                <label>Sfid du compte (Id Salesforce)
+                  <input name="sfid" placeholder="001XXXXXXXXXXXXXXX" required />
+                </label>
+                <label>Name <input name="Name" /></label>
+                <label>Phone <input name="Phone" /></label>
+                <label>BillingStreet <input name="BillingStreet" /></label>
+                <label>BillingCity <input name="BillingCity" /></label>
+                <label>BillingPostalCode <input name="BillingPostalCode" /></label>
+                <label>BillingCountry <input name="BillingCountry" /></label>
+                <label>Active__c
+                  <select name="Active__c">
+                    <option value="">— inchangé —</option>
+                    <option value="true">true</option>
+                    <option value="false">false</option>
+                  </select>
+                </label>
+              </div>
+              <button type="submit">Mettre à jour le compte</button>
+            </form>
+            <pre id="outPatchAccount" class="out"></pre>
+          </div>
+
+          <div class="card">
+            <h2>Contacts d’un compte</h2>
+            <p class="hint">GET /account/:sfid/contacts</p>
+            <div class="row">
+              <input id="accExtId" placeholder="Sfid du compte (001XXXXXXXXXXXXXXX)" />
+              <select id="accActive">
+                <option value="">— tous —</option>
+                <option value="true">Actifs</option>
+                <option value="false">Inactifs</option>
+              </select>
+              <button id="btnAccContacts">Lister</button>
+            </div>
+            <div id="tblAccContacts" class="table-wrap"></div>
+            <details class="raw">
+              <summary>JSON brut</summary>
+              <pre id="outAccContacts" class="out"></pre>
+            </details>
+          </div>
+
+        </section>
+
+        <!-- ================= CONTACTS ================= -->
+        <section class="view" id="view-contacts" hidden>
+
+          <div class="card">
+            <h2>Auto-inscription</h2>
+            <p class="hint">POST /register</p>
+            <form id="formRegister">
+              <div class="grid">
+                <label>First Name <input name="firstName" required /></label>
+                <label>Last Name <input name="lastName" required /></label>
+                <label>Email <input type="email" name="email" required /></label>
+                <label>Mobile <input name="mobile" /></label>
+                <label>Sfid du compte (optionnel — le compte doit déjà être synchronisé)
+                  <input name="accountSfid" placeholder="001XXXXXXXXXXXXXXX" />
+                </label>
+              </div>
+              <button type="submit">Créer le contact</button>
+            </form>
+            <pre id="outRegister" class="out"></pre>
+          </div>
+
+          <div class="card">
+            <h2>Statut de synchronisation d’un contact</h2>
+            <p class="hint">GET /contact/:id/status — id interne Heroku Connect (rempli automatiquement après une création). Rejouer jusqu’à obtenir un sfid.</p>
+            <div class="row">
+              <input id="contactStatusId" placeholder="id (ex: 17)" />
+              <button id="btnContactStatus">Vérifier</button>
+            </div>
+            <pre id="outContactStatus" class="out"></pre>
+          </div>
+
+          <div class="card">
+            <h2>Modifier un contact</h2>
+            <p class="hint">PATCH /contact/:sfid</p>
+            <form id="formPatchContact">
+              <div class="grid">
+                <label>Sfid du contact (Id Salesforce)
+                  <input name="sfid" placeholder="003XXXXXXXXXXXXXXX" required />
+                </label>
+                <label>FirstName <input name="FirstName" /></label>
+                <label>LastName <input name="LastName" /></label>
+                <label>Email <input type="email" name="Email" /></label>
+                <label>Phone <input name="Phone" /></label>
+                <label>MobilePhone <input name="MobilePhone" /></label>
+                <label>MailingStreet <input name="MailingStreet" /></label>
+                <label>MailingCity <input name="MailingCity" /></label>
+                <label>MailingPostalCode <input name="MailingPostalCode" /></label>
+                <label>MailingCountry <input name="MailingCountry" /></label>
+                <label>Title <input name="Title" /></label>
+                <label>Department <input name="Department" /></label>
+                <label>Active__c
+                  <select name="Active__c">
+                    <option value="">— inchangé —</option>
+                    <option value="true">true</option>
+                    <option value="false">false</option>
+                  </select>
+                </label>
+              </div>
+              <button type="submit">Mettre à jour le contact</button>
+            </form>
+            <pre id="outPatchContact" class="out"></pre>
+          </div>
+
+          <div class="card">
+            <h2>Recherche par email</h2>
+            <p class="hint">GET /contact/:email</p>
+            <div class="row">
+              <input id="emailLookup" type="email" placeholder="anna@example.de" />
+              <button id="btnLookup">Rechercher</button>
+            </div>
+            <pre id="outLookup" class="out"></pre>
+          </div>
+
+        </section>
+
+        <!-- ================= CONTRATS ================= -->
+        <section class="view" id="view-contracts" hidden>
+
+          <div class="card">
+            <h2>Créer un contrat</h2>
+            <p class="hint">POST /contract — le compte doit déjà être synchronisé (avoir un sfid).</p>
+            <form id="formContractCreate">
+              <div class="grid">
+                <label>Sfid du compte
+                  <input name="accountSfid" placeholder="001XXXXXXXXXXXXXXX" required />
+                </label>
+                <label>Start Date <input type="date" name="startDate" /></label>
+                <label>End Date <input type="date" name="endDate" /></label>
+                <label>Status
+                  <select name="status">
+                    <option value="">(par défaut: Draft)</option>
+                    <option>Draft</option>
+                    <option>In Approval</option>
+                    <option>Activated</option>
+                    <option>Expired</option>
+                    <option>Cancelled</option>
+                  </select>
+                </label>
+              </div>
+              <button type="submit">Créer le contrat</button>
+            </form>
+            <pre id="outContractCreate" class="out"></pre>
+          </div>
+
+          <div class="card">
+            <h2>Statut de synchronisation d’un contrat</h2>
+            <p class="hint">GET /contract/:id/status — id interne Heroku Connect (rempli automatiquement après une création). Rejouer jusqu’à obtenir un sfid.</p>
+            <div class="row">
+              <input id="contractStatusId" placeholder="id (ex: 8)" />
+              <button id="btnContractStatus">Vérifier</button>
+            </div>
+            <pre id="outContractStatus" class="out"></pre>
+          </div>
+
+          <div class="card">
+            <h2>Modifier un contrat</h2>
+            <p class="hint">PATCH /contract/:sfid</p>
+            <form id="formContractPatch">
+              <div class="grid">
+                <label>Sfid du contrat (Id Salesforce)
+                  <input name="sfid" placeholder="800XXXXXXXXXXXXXXX" required />
+                </label>
+                <label>Status
+                  <select name="Status">
+                    <option value="">— inchangé —</option>
+                    <option>Draft</option>
+                    <option>In Approval</option>
+                    <option>Activated</option>
+                    <option>Expired</option>
+                    <option>Cancelled</option>
+                  </select>
+                </label>
+                <label>StartDate <input type="date" name="StartDate" /></label>
+                <label>EndDate <input type="date" name="EndDate" /></label>
+                <label>ContractTerm (mois) <input type="number" name="ContractTerm" min="0" step="1" /></label>
+                <label class="span2">Description
+                  <textarea name="Description" rows="3" placeholder="Notes / description commerciale…"></textarea>
+                </label>
+                <label class="span2">SpecialTerms
+                  <textarea name="SpecialTerms" rows="3" placeholder="Conditions particulières…"></textarea>
+                </label>
+              </div>
+              <button type="submit">Mettre à jour le contrat</button>
+            </form>
+            <pre id="outContractPatch" class="out"></pre>
+          </div>
+
+          <div class="card">
+            <h2>Recherche par Sfid</h2>
+            <p class="hint">GET /contract/:sfid</p>
+            <div class="row">
+              <input id="contractExtId" placeholder="800XXXXXXXXXXXXXXX" />
+              <button id="btnContract">Rechercher</button>
+            </div>
+            <pre id="outContract" class="out"></pre>
+          </div>
+
+        </section>
+
+        <!-- ================= CATALOGUE ================= -->
+        <section class="view" id="view-catalog" hidden>
+          <div class="card">
+            <h2>Catalogue produits</h2>
+            <p class="hint">GET /products</p>
+            <div class="row">
+              <input id="qProducts" placeholder="Recherche (nom/code)..." />
+              <input id="pbName" placeholder="Pricebook name (ex: Standard Price Book)" />
+              <button id="btnProducts">Chercher</button>
+            </div>
+            <div id="tblProducts" class="table-wrap"></div>
+            <details class="raw">
+              <summary>JSON brut</summary>
+              <pre id="outProducts" class="out"></pre>
+            </details>
+          </div>
+        </section>
+
+        <!-- ================= COMMANDES ================= -->
+        <section class="view" id="view-orders" hidden>
+          <div class="card">
+            <h2>Commandes</h2>
+            <p class="hint">GET /orders/:accountSfid</p>
+            <div class="row">
+              <input id="ordersAccExtId" placeholder="Sfid du compte (001XXXXXXXXXXXXXXX)" />
+              <input id="ordersStatus" placeholder="Status (ex: Activated)" />
+              <button id="btnOrders">Lister</button>
+            </div>
+            <div id="tblOrders" class="table-wrap"></div>
+            <details class="raw">
+              <summary>JSON brut</summary>
+              <pre id="outOrders" class="out"></pre>
+            </details>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
