@@ -43,6 +43,19 @@ Le Permission Set `INTG_API_Policies_CRUD` donne l'accès API, l'écriture sur A
 
 Le déploiement vers Salesforce et Heroku reste manuel.
 
+### Tests Apex sur GitHub
+
+Quand `salesforce/` change, le contrôle « Apex » lance les tests en simulation dans une org Salesforce. Rien n'y est enregistré. Il a besoin du secret `SFDX_AUTH_URL` ; sans lui, il est ignoré.
+
+Utiliser une org réservée aux tests (Developer Edition ou Playground) : ce secret donne accès à toute l'org.
+
+```powershell
+sf org login web --alias legarant-ci
+(sf org auth show-sfdx-auth-url --target-org legarant-ci --json | ConvertFrom-Json).result.sfdxAuthUrl | gh secret set SFDX_AUTH_URL --repo Aiyeesha/legarant-axg
+```
+
+La valeur va directement dans GitHub, sans s'afficher.
+
 ## Installer
 
 **Salesforce** (Developer Edition, Playground ou sandbox) :
@@ -69,6 +82,5 @@ Le déploiement ajoute le statut de contrat `Cancelled`. La Connected App (OAuth
 
 ## Limites
 
-- Les tests Apex ne tournent pas encore dans GitHub Actions : il faudrait y connecter une org.
 - L'API Heroku est testée sans base de données : les requêtes SQL ne sont pas couvertes.
 - Le Permission Set réduit est validé pour les API Apex. Il reste à l'essayer avec Heroku Connect.

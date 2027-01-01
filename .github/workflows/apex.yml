@@ -1,0 +1,79 @@
+name: Apex
+
+# Tests Apex en simulation (--dry-run) : rien n'est enregistré dans l'org.
+# Sans le secret SFDX_AUTH_URL, les tests sont ignorés (« skipped »), pas réussis.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["salesforce/**", "checks/apex-report.js", ".github/workflows/apex.yml"]
+  push:
+    branches: [main, staging]
+    paths: ["salesforce/**", "checks/apex-report.js", ".github/workflows/apex.yml"]
+
+permissions:
+  contents: read
+
+# Une seule exécution à la fois : toutes utilisent la même org.
+concurrency:
+  group: apex-org
+  cancel-in-progress: false
+
+jobs:
+  config:
+    name: Org de test configurée ?
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          SFDX_AUTH_URL: ${{ secrets.SFDX_AUTH_URL }}
+        run: |
+          if [ -n "$SFDX_AUTH_URL" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Secret SFDX_AUTH_URL absent : les tests Apex ne sont pas lancés. Voir README, « Tests Apex sur GitHub »."
+          fi
+
+  apex:
+    name: Tests Apex (simulation)
+    needs: config
+    if: needs.config.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 22
+      - name: Installer Salesforce CLI
+        run: npm install --global --no-audit --no-fund @salesforce/cli@2.161.16
+      - name: Se connecter à l'org
+        env:
+          SFDX_AUTH_URL: ${{ secrets.SFDX_AUTH_URL }}
+        run: |
+          umask 077
+          printf '%s' "$SFDX_AUTH_URL" | tr -d '\r\n' > "$RUNNER_TEMP/org.txt"
+          if ! sf org login sfdx-url --sfdx-url-file "$RUNNER_TEMP/org.txt" --alias ci > /dev/null 2>&1; then
+            rm -f "$RUNNER_TEMP/org.txt"
+            echo "::error::Connexion refusée : le secret SFDX_AUTH_URL est invalide ou expiré."
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/org.txt"
+      - name: Lancer les tests
+        working-directory: salesforce
+        run: |
+          sf project deploy start --dry-run --source-dir force-app --target-org ci \
+            --test-level RunSpecifiedTests \
+            --tests AccountApiV1Test --tests ContactApiV1Test \
+            --tests ContractApiV1Test --tests AXG_IdGeneratorHandlerTest \
+            --wait 12 --json > "$RUNNER_TEMP/apex.json" || true
+          node ../checks/apex-report.js "$RUNNER_TEMP/apex.json"
+      - name: Se déconnecter
+        if: always()
+        run: sf org logout --target-org ci --no-prompt > /dev/null 2>&1 || true
