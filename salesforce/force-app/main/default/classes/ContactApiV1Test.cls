@@ -49,6 +49,35 @@ private class ContactApiV1Test {
     }
 
     @IsTest
+    static void testPost_KeepsReceivedExternalId() {
+        System.runAs(IntegrationUserTestFactory.create()) {
+        Map<String,Object> m = new Map<String,Object>{
+            'LastName' => 'Keller', 'Email' => 'keller@example.de', 'AXG_Contact_Id__c' => 'AXG-C-TEST-001'
+        };
+        RestRequest req = new RestRequest();
+        req.requestUri  = '/services/apexrest/v1/contacts';
+        req.httpMethod  = 'POST';
+        req.requestBody = Blob.valueOf(JSON.serialize(m));
+        RestContext.request  = req;
+        RestContext.response = new RestResponse();
+        ContactApiV1.createOrReturnByEmail();
+        System.assertEquals(201, RestContext.response.statusCode);
+        Contact c = [SELECT Id, AXG_Contact_Id__c FROM Contact WHERE Email='keller@example.de'];
+        System.assertEquals('AXG-C-TEST-001', c.AXG_Contact_Id__c, 'L\'identifiant reçu doit être conservé');
+
+        // Même ExternalId, autre e-mail : le contact existant est renvoyé
+        m.put('Email', 'keller.neu@example.de');
+        req.requestBody = Blob.valueOf(JSON.serialize(m));
+        RestContext.response = new RestResponse();
+        ContactApiV1.createOrReturnByEmail();
+        System.assertEquals(200, RestContext.response.statusCode);
+        Map<String,Object> r = (Map<String,Object>) JSON.deserializeUntyped(RestContext.response.responseBody.toString());
+        System.assertEquals(c.Id, (Id) r.get('contactId'));
+        System.assertEquals(1, [SELECT COUNT() FROM Contact WHERE AXG_Contact_Id__c='AXG-C-TEST-001']);
+        }
+    }
+
+    @IsTest
     static void testPost_InvalidOrMissingFields() {
         System.runAs(IntegrationUserTestFactory.create()) {
         // Email manquant
